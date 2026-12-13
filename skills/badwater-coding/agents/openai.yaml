@@ -1,0 +1,4 @@
+interface:
+  display_name: "Badwater Coding"
+  short_description: "Brief new sessions, set up repo rules, and audit code"
+  default_prompt: "Use $badwater-coding onboard to get up to speed in this repository without changing it."
