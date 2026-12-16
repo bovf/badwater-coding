@@ -230,7 +230,7 @@ def main():
     args = parser.parse_args()
     action = args.action
     if action == "status" and not args.id:
-        emit({"mode":"off", "note":"No session selected. Supply the active ID to inspect a session."})
+        emit({"mode":"off", "note":"No session ID supplied. Supply the active ID to inspect a session; in Pi, call badwater_status instead of the standalone CLI to check live recording state."})
         return
     root, home = location()
     os.umask(0o077)

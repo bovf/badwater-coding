@@ -60,10 +60,21 @@ function inspect(project) {
   return {project:"on",io:modes[0][1]};
 }
 
-function getStatus(cwd, { trusted=true, session, project } = {}) {
-  // A companion process has no access to the live Pi session. Null means unknown.
-  const recorder = { recording:session === undefined ? null : session?.mode || "off",
-    summaryOnly:session ? !!session.summary_only : null };
+function getStatus(cwd, { trusted=true, session, project, pending=false } = {}) {
+  // A companion process has no access to the live Pi session. Report "unknown", never "off".
+  const active = trusted && session ? session : null;
+  const recorder = session === undefined
+    ? { recording:"unknown", summaryOnly:null }
+    : active
+      ? {
+          recording:active.mode,
+          summaryOnly:!!active.summary_only,
+          session:active.session,
+          recorded:Number.isInteger(active.turns) ? active.turns : 0,
+          pending:!!pending,
+          missed:Number.isInteger(active.missed) ? active.missed : 0
+        }
+      : { recording:"off", summaryOnly:null };
   if (!trusted) return { project:"locked", io:null, ...recorder };
   try { return { ...inspect(project ?? locate(cwd)), ...recorder }; }
   catch { return {project:"check",io:null,...recorder}; }
@@ -72,7 +83,14 @@ function getStatus(cwd, { trusted=true, session, project } = {}) {
 function formatStatus(status) {
   const parts = ["🌊 BW " + status.project.toUpperCase()];
   if (status.io) parts.push("IO " + (status.io === "adaptive" ? "AUTO" : status.io.toUpperCase()));
-  if (status.recording) parts.push("REC " + status.recording.toUpperCase() +
-    (status.summaryOnly && status.recording !== "casual" ? " (SUM)" : ""));
+  if (status.recording && status.recording !== "unknown") {
+    parts.push("REC " + status.recording.toUpperCase() +
+      (status.summaryOnly && status.recording !== "casual" ? " (SUM)" : ""));
+    if (status.recording !== "off") {
+      if (typeof status.recorded === "number") parts.push("✓ " + status.recorded + " recorded");
+      if (status.pending) parts.push("⏳ pending");
+      if (status.missed > 0) parts.push("⚠ " + status.missed + " missed");
+    }
+  }
   return parts.join(" · ");
 }

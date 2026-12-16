@@ -150,22 +150,24 @@ Pi adds one independent status entry beside other extensions. It appears at star
 
 ```text
 🌊 BW ON · IO AUTO · REC OFF
-🌊 BW ON · IO STRICT · REC FULL (SUM)
+🌊 BW ON · IO STRICT · REC FULL (SUM) · ✓ 2 recorded
+🌊 BW ON · IO AUTO · REC CASUAL · ✓ 1 recorded · ⏳ pending
+🌊 BW ON · IO AUTO · REC CASUAL · ✓ 1 recorded · ⚠ 1 missed
 ```
 
 - **BW ON** means the project has a recognized entry, matching core policy fingerprints and a readable knowledge index. Run the full project check for the other protected files and links. A badge cannot verify a model's adherence.
 - **READY** means the extension is available for onboarding. **UPGRADE** indicates an older project. **CHECK** means the core could not be verified or onboarding still needs evidence. **LOCKED** means Pi has not granted project trust.
-- **IO AUTO**, **STRICT** and **OFF** identify the C13 preference. The recording control is independent. **REC OFF**, **CASUAL**, **GESTAPO** or **FULL** show the live Pi session. **(SUM)** on gestapo or full means summary-only. Casual always uses summaries.
+- **IO AUTO**, **STRICT** and **OFF** identify the C13 preference. The recording control is independent. **REC OFF**, **CASUAL**, **GESTAPO** or **FULL** show the live Pi session. **(SUM)** on gestapo or full means summary-only. Casual always uses summaries. Active sessions also show recorded turn count (**✓ N recorded**), an in-flight indicator (**⏳ pending**), and any unrecorded settled turns (**⚠ M missed**).
 - **T3 Code** can show Pi extension status near the composer when using the Pi provider. Other providers use their own capabilities.
 
 ### Other status lines
 
-Read the project from any subdirectory. A companion process cannot infer the active Pi conversation safely. Its output omits REC and its JSON uses null for unknown recording state. The indicator never reads session logs. The Node package also exports `getStatus` and `formatStatus` via `badwater-coding/status` for custom frontends.
+Read the project from any subdirectory. A companion process cannot infer the active Pi conversation safely. Its output omits REC and its JSON uses `"unknown"` for recording state (never implying `"off"`). In Pi, use the native `badwater_status` tool to inspect live recording state. The indicator never reads session logs. The Node package also exports `getStatus` and `formatStatus` via `badwater-coding/status` for custom frontends.
 
 ```sh
 node "$BW/bin/badwater.mjs" status
 node "$BW/bin/badwater.mjs" status --json
-# {"project":"on","io":"adaptive","recording":null,"summaryOnly":null}
+# {"project":"on","io":"adaptive","recording":"unknown","summaryOnly":null}
 ```
 
 **Claude Code and Antigravity CLI** support opt-in status commands on Linux and macOS. Regular skill installation leaves user settings alone. The following commands target user settings, use Node from PATH and preserve other JSON keys. They reformat plain JSON. A pre-existing custom status line, linked settings file or unsupported JSON format stops the operation. Choose either client or both.
@@ -248,7 +250,7 @@ Pi adds a short reminder before requests in trusted onboarded workspaces and req
 ## Session privacy and Git
 
 - Recording starts off in every new Pi context. Use an explicit `/bw session` command to opt in. New conversations, forks and extension reloads do not silently attach a previous ID. Use the printed ID to resume an open recording.
-- While enabled, Pi exposes `badwater_record` and `badwater_link`. The model must provide a summary and checks. The native extension passes the available user text to the local recorder only for whole-prompt modes. Transformed, queued or sensitive requests can fall back to summaries. A missed recording produces a warning when the run settles. There is no background transcript collector.
+- Pi always exposes read-only `badwater_status` so the model can verify live project and recording state directly without guessing from standalone CLI output. While recording is enabled, Pi also exposes `badwater_record` and `badwater_link`. The model must provide a summary and checks. The native extension passes the available user text to the local recorder only for whole-prompt modes. Transformed, queued or sensitive requests can fall back to summaries. If a completed run is about to settle without a recording, the extension injects one hidden pre-settlement reminder via `agent_before_settle` before giving up and emitting a warning (and incrementing the missed counter). There is no background transcript collector.
 - The portable skill uses the same Python recorder through the agent. Use one recording path per conversation. Companion clients do not run the Pi extension.
 - Logs and large text attachments stay in the policy directory under `sessions/local/<ID>/`. They are Git-ignored, local and unencrypted. Pattern redaction is incomplete. Use casual or summary-only for sensitive tasks. Host transcript settings are separate.
 - Full mode can involve agent-created local commits when authorized. The extension itself never stages, commits or pushes. The record tool returns session and entry trailers. The link tool verifies both against a real commit and stores its SHA and changed line ranges. Your existing Git policy and explicit no-commit constraints still apply.

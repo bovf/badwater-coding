@@ -46,10 +46,31 @@ function result(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }], details: value };
 }
 
-function showStatus(ctx, state, project) {
-  const status = getStatus(ctx.cwd, {trusted:trusted(ctx), session:state || null, project});
+function showStatus(ctx, state, project, isPending = false) {
+  const status = getStatus(ctx.cwd, {trusted:trusted(ctx), session:state || null, project, pending:isPending});
   if (ctx.hasUI) ctx.ui.setStatus("badwater", formatStatus(status));
   return status;
+}
+
+function clearSection(event) {
+  if (event?.systemPromptOptions?.sections && typeof event.systemPromptOptions.sections === "object") {
+    delete event.systemPromptOptions.sections.badwater;
+  }
+}
+
+function injectNotes(event, notes) {
+  const opts = event?.systemPromptOptions;
+  if (opts && opts.forceSystemPrompt === undefined && opts.sections && typeof opts.sections === "object") {
+    if (notes.length) opts.sections.badwater = notes.join("\n");
+    else delete opts.sections.badwater;
+    return;
+  }
+  if (opts && opts.forceSystemPrompt === undefined && !opts.customPrompt && Array.isArray(opts.promptGuidelines)) {
+    if (notes.length) opts.promptGuidelines.push(...notes);
+    return;
+  }
+  if (!notes.length) return;
+  return { systemPrompt: (event.systemPrompt || "") + "\n" + notes.join("\n") };
 }
 
 function createBadwater(pi, Type) {
@@ -60,11 +81,20 @@ function createBadwater(pi, Type) {
   let reload = true;
   let lastProject;
 
-  function deactivate(ctx) {
-    state = pending = original = forwarded = undefined;
-    showStatus(ctx, undefined);
+  function scrubRecordTools() {
     const active = pi.getActiveTools();
     if (active.some(t => tools.includes(t))) pi.setActiveTools(active.filter(t => !tools.includes(t)));
+  }
+
+  function deactivate(ctx) {
+    state = pending = original = forwarded = undefined;
+    showStatus(ctx, undefined, undefined, false);
+    scrubRecordTools();
+  }
+
+  function ensureRecordTools() {
+    const active = pi.getActiveTools();
+    if (tools.some(t => !active.includes(t))) pi.setActiveTools([...new Set([...active, ...tools])]);
   }
 
   // Check ownership before rendering status as well as before writing a turn.
@@ -105,6 +135,10 @@ function createBadwater(pi, Type) {
     if (action === "status") {
       const info = helper(state, "session", ["status", state.session]);
       if (info.mode === "off") deactivate(ctx);
+      else {
+        state.turns = info.turns;
+        showStatus(ctx, state, project, !!pending);
+      }
       return notice(ctx, JSON.stringify(info));
     }
     if (!ctx.isIdle()) throw new Error("Change modes between requests. Off is available immediately.");
@@ -121,10 +155,12 @@ function createBadwater(pi, Type) {
       if (flag && (state || flag === "--summary-only")) cmd.push(flag);
       info = helper(state || project, "session", cmd);
     }
-    state = { ...(state || project), ...info, owner: ctx.sessionManager.getSessionId() };
+    const turns = action === "resume" ? (info.turns || 0) : state ? (state.turns || 0) : 0;
+    const missed = state && action !== "resume" ? (state.missed || 0) : 0;
+    state = { ...(state || project), ...info, turns, missed, owner: ctx.sessionManager.getSessionId() };
     original = pending = undefined;
-    pi.setActiveTools([...new Set([...pi.getActiveTools(), ...tools])]);
-    showStatus(ctx, state);
+    ensureRecordTools();
+    showStatus(ctx, state, project, false);
     notice(ctx, "Badwater " + state.mode + " · " + state.session +
       (state.summary_only ? " · summaries only" : " · whole prompts, review for sensitive text"));
   }
@@ -134,7 +170,7 @@ function createBadwater(pi, Type) {
       const args = raw.trim();
       if (!args || args === "help") return notice(ctx, help);
       const project = workspace(ctx);
-      if (args === "status" || args === "io") return notice(ctx, formatStatus(showStatus(ctx, state, project)));
+      if (args === "status" || args === "io") return notice(ctx, formatStatus(showStatus(ctx, state, project, !!pending)));
       if (args.startsWith("io ")) {
         if (!project?.onboarded) throw new Error("Onboard a trusted project first.");
         if (!ctx.isIdle()) throw new Error("Change policy between requests.");
@@ -142,7 +178,7 @@ function createBadwater(pi, Type) {
         if (!["adaptive","strict","off"].includes(mode)) throw new Error("Use io adaptive, strict or off.");
         helper(project, "repo", ["io", mode, "--apply"]);
         reload = true;
-        return notice(ctx, formatStatus(showStatus(ctx, state, project)) + " · Review codestyle.md and policy.sha256.");
+        return notice(ctx, formatStatus(showStatus(ctx, state, project, !!pending)) + " · Review codestyle.md and policy.sha256.");
       }
       if (/^session( |$)/.test(args)) return control(args.split(/\s+/).slice(1), ctx, project);
       if (args === "doctor") {
@@ -151,7 +187,7 @@ function createBadwater(pi, Type) {
           { encoding:"utf8", timeout:5000 });
         const status = !project ? "untrusted workspace" : project.onboarded
           ? project.root + " · " + project.home : "ready for onboarding";
-        return notice(ctx, formatStatus(showStatus(ctx, state, project)) + " · " + status + "\nPython " +
+        return notice(ctx, formatStatus(showStatus(ctx, state, project, !!pending)) + " · " + status + "\nPython " +
           (python.status ? "3.9+ required" : python.stdout?.trim() || "unavailable") +
           "\nRecording " + (state?.mode || "off") + "\nSkill " + skill);
       }
@@ -192,10 +228,20 @@ function createBadwater(pi, Type) {
   function refresh(ctx) {
     try {
       const project = workspace(ctx);
-      showStatus(ctx, state, project);
+      showStatus(ctx, state, project, !!pending);
     } catch (error) { notice(ctx, error.message, "warning"); }
   }
   pi.on("session_compact", (_event, ctx) => { reload = true; if (ctx) refresh(ctx); });
+  pi.on("session_tree", (_event, ctx) => {
+    reload = true;
+    if (!ctx) return;
+    if (!state) return deactivate(ctx);
+    let project;
+    try { project = workspace(ctx); }
+    catch (error) { notice(ctx, error.message, "warning"); return; }
+    if (state) ensureRecordTools();
+    showStatus(ctx, state, project, !!pending);
+  });
   pi.on("input", (event, ctx) => {
     original = undefined;
     if (event.source !== "extension" || event.text !== forwarded?.message) forwarded = undefined;
@@ -214,12 +260,20 @@ function createBadwater(pi, Type) {
     try { project = workspace(ctx); }
     catch (error) { notice(ctx, error.message, "warning"); }
     if (!project) {
+      clearSection(event);
       lastProject = undefined;
       deactivate(ctx);
       return;
     }
-    const status = showStatus(ctx, state, project);
     const notes = [];
+    if (state && event.messageType !== "custom") {
+      const raw = forwarded?.raw || (original === event.prompt ? original : undefined);
+      pending = { raw: state.summary_only ? undefined : raw, started: false, nudged: false };
+      ensureRecordTools();
+    } else if (!state) {
+      scrubRecordTools();
+    }
+    const status = showStatus(ctx, state, project, !!pending);
     if (project.onboarded) {
       if (lastProject !== project.root) reload = true;
       if (reload) notes.push("Badwater session orientation. Quietly read the knowledge index, relevant local handoff, " +
@@ -239,28 +293,85 @@ function createBadwater(pi, Type) {
     lastProject = project.onboarded ? project.root : undefined;
     reload = false;
     if (state && event.messageType !== "custom") {
-      const raw = forwarded?.raw || (original === event.prompt ? original : undefined);
-      pending = { raw: state.summary_only ? undefined : raw };
-      notes.push("Badwater native recording is active in " + state.mode + " mode. Call badwater_record exactly once " +
-        "before your final response with the request summary, changes and checks. Do not copy raw input into tool arguments. " +
-        "Set summaryOnly for sensitive input. Do not also run the Python recorder." +
+      notes.push("Badwater native recording is active in " + state.mode + " mode (session " + state.session + "). " +
+        "Call badwater_record once before your final response with the request summary, changes and checks. " +
+        "Use badwater_status (never CLI badwater status) to inspect live recording state. " +
+        "Do not copy raw input into tool arguments. Set summaryOnly for sensitive input. Do not also run the Python recorder." +
         (state.mode === "full" ? " Include file and line evidence. For an authorized commit of only your changes, add both returned trailers and call badwater_link. Otherwise report why there is no commit." : ""));
     }
     original = forwarded = undefined;
-    if (!notes.length) return;
-    if (Array.isArray(event.systemPromptOptions?.promptGuidelines)) {
-      event.systemPromptOptions.promptGuidelines.push(...notes);
-    } else return { systemPrompt: event.systemPrompt + "\n" + notes.join("\n") };
+    return injectNotes(event, notes);
   });
-  pi.on("agent_settled", (_event, ctx) => {
-    refresh(ctx);
-    if (state && pending) notice(ctx, "No Badwater entry was recorded for this request.", "warning");
+  pi.on("message_start", (event, ctx) => {
+    if (!state || event?.message?.role !== "user") return;
+    let project;
+    try { project = workspace(ctx); }
+    catch (error) { notice(ctx, error.message, "warning"); return; }
+    if (!state) return;
+    if (pending && !pending.started) {
+      pending.started = true;
+      return;
+    }
+    // Queued steer/followUp user messages reach the loop without before_agent_start; fall back to summary-only.
+    pending = { raw: undefined, started: true, nudged: false };
+    showStatus(ctx, state, project, true);
+  });
+  pi.on("agent_before_settle", (event, ctx) => {
+    if (!state || !pending || pending.nudged) return;
+    if (event?.outcome !== "completed" || event?.continue) return;
+    let project;
+    try { project = workspace(ctx); }
+    catch (error) { notice(ctx, error.message, "warning"); return; }
+    if (!state || !pending) return;
+    ensureRecordTools();
+    pending.nudged = true;
+    showStatus(ctx, state, project, true);
+    const content = "Badwater native recording is active in " + state.mode + " mode (session " + state.session +
+      ") and this request has not been recorded yet. Call badwater_record once now with concise summary, changes, tests" +
+      (state.mode === "full" ? ", and lines" : "") +
+      " (never copy raw input into tool arguments; use summaryOnly if sensitive), then stop without repeating your answer.";
+    return {
+      entries: [
+        ...(Array.isArray(event.entries) ? event.entries : []),
+        { type: "custom_message", customType: "badwater-record-reminder", content, display: false }
+      ],
+      continue: true
+    };
+  });
+  pi.on("agent_settled", (event, ctx) => {
+    let project;
+    try { project = workspace(ctx); }
+    catch (error) { notice(ctx, error.message, "warning"); }
+    const unrecorded = !!(state && pending);
+    const aborted = Boolean(event?.aborted);
+    if (unrecorded && !aborted) state.missed = (state.missed || 0) + 1;
     pending = original = forwarded = undefined;
+    showStatus(ctx, state, project, false);
+    if (unrecorded) {
+      notice(ctx, aborted ? "Request aborted before Badwater recording." : "No Badwater entry was recorded for this request.",
+        aborted ? "info" : "warning");
+    }
   });
 
   pi.registerTool({
+    name:"badwater_status", label:"Badwater status",
+    description:"Read live Badwater project policy and Pi session recording state. Authoritative over standalone CLI badwater status.",
+    promptSnippet:"Read live Badwater project policy and Pi session recording state (authoritative over CLI badwater status).",
+    promptGuidelines:["Use badwater_status (never CLI badwater status) to check live Pi recording state; standalone CLI reports unknown."],
+    annotations:{ readOnlyHint:true },
+    parameters:Type.Object({}),
+    async execute(_id, _args, _signal, _update, ctx) {
+      let project, error;
+      try { project = workspace(ctx); }
+      catch (err) { error = err.message; }
+      const status = getStatus(ctx.cwd, { trusted:trusted(ctx), session:state || null, project, pending:!!pending });
+      return result({ ...status, trusted:trusted(ctx), source:"pi-extension", ...(error ? { error } : {}) });
+    }
+  });
+  pi.registerTool({
     name:tools[0], label:"Record Badwater turn", defaultActive:false,
     description:"Record one opted-in request. Provide only concise sanitized public summaries. Never supply the raw prompt.",
+    promptSnippet:"Record the current opted-in Badwater request before finishing (never supply the raw prompt).",
     parameters:Type.Object({
       summary:Type.String(), changes:Type.String(), tests:Type.String(),
       lines:Type.Optional(Type.String()), summaryOnly:Type.Optional(Type.Boolean())
@@ -272,14 +383,22 @@ function createBadwater(pi, Type) {
       const data = {summary:args.summary, changes:args.changes, tests:args.tests, lines:args.lines};
       if (args.summaryOnly || !pending.raw || s.summary_only) cmd.push("--summary-only");
       else data.prompt = pending.raw;
-      const entry = helper(s,"session",cmd,data);
+      let entry;
+      try { entry = helper(s,"session",cmd,data); }
+      catch (err) {
+        if (/closed session/i.test(String(err?.message))) deactivate(ctx);
+        throw err;
+      }
       pending = undefined;
+      s.turns = (s.turns || 0) + 1;
+      showStatus(ctx, s, undefined, false);
       return result({...entry, promptStored:!!data.prompt});
     }
   });
   pi.registerTool({
     name:tools[1], label:"Link Badwater commit", defaultActive:false,
     description:"Verify and link a full-mode entry and its existing Git commit. Does not create a commit.",
+    promptSnippet:"Verify and link a full-mode Badwater entry to an existing Git commit.",
     parameters:Type.Object({entry:Type.String(), revision:Type.Optional(Type.String())}),
     async execute(_id, args, _signal, _update, ctx) {
       const s = active(ctx);

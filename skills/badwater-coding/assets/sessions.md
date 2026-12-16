@@ -9,7 +9,7 @@ Recording defaults to **off**. A direct user request such as `badwater-coding se
 | `session gestapo` | Full prompt plus summary | Diff summary and checks |
 | `session full` | Full prompt plus summary | Changes, file and line references, checks and commit links |
 
-Use `session status` to report the current mode. Support “summaries only” in any mode using `--summary-only`. The recorder retains this preference across mode changes. Use `mode "$ID" full --whole-prompts` (or gestapo) only when the user explicitly requests whole prompts again. Casual always discards raw prompts.
+Use `session status` to report the current mode. In Pi with the Badwater extension, native tools take precedence over the standalone CLI: call `badwater_status` to check live recording state and `badwater_record`/`badwater_link` for active sessions. Never use standalone `badwater status` or `session.py status` without an ID to conclude recording is off; standalone `badwater status --json` reports `"unknown"`, not `"off"`. Support “summaries only” in any mode using `--summary-only`. The recorder retains this preference across mode changes. Use `mode "$ID" full --whole-prompts` (or gestapo) only when the user explicitly requests whole prompts again. Casual always discards raw prompts.
 
 ## Operate from the project root
 
