@@ -263,7 +263,7 @@ npm test
 npm run test:pi
 ```
 
-The second command launches a real Pi process with an isolated home, a temporary Git repository and a loopback model fixture. It needs no paid model. From a Git checkout, `bash scripts/check-release.sh` runs the tests and demo on both the source and a freshly extracted npm package. Pass a new absolute output directory to keep the tested tarball. The GitLab verification job runs that same script with Node 22.24.0 and Pi 1.10.0. After verification, protected `main` pushes sync source to [GitHub](https://github.com/bovf/badwater-coding) and [Codeberg](https://codeberg.org/bovfbovf/badwater-coding). No job publishes packages. See [verification](docs/verification.md) for what was tested.
+The second command launches a real Pi process with an isolated home, a temporary Git repository and a loopback model fixture. It needs no paid model. From a Git checkout, `bash scripts/check-release.sh` runs the tests and demo on both the source and a freshly extracted npm package. Pass a new absolute output directory to keep the tested tarball. The GitLab verification job runs that same script with Node 22.24.0 and Pi 1.11.0. After verification, protected `main` pushes sync source to [GitHub](https://github.com/bovf/badwater-coding) and [Codeberg](https://codeberg.org/bovfbovf/badwater-coding). No job publishes packages. See [verification](docs/verification.md) for what was tested.
 
 Remove any optional indicators first, then remove the clients you installed before deleting the package directory.
 

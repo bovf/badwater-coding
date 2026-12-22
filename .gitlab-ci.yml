@@ -9,7 +9,7 @@ verify:
     - |
       set +x
       unset GITHUB_TOKEN CODEBERG_TOKEN
-      npm exec --yes --ignore-scripts --package=@earendil-works/pi-coding-agent@1.10.0 -- bash scripts/check-release.sh
+      npm exec --yes --ignore-scripts --package=@earendil-works/pi-coding-agent@1.11.0 -- bash scripts/check-release.sh
 
 mirror:main:
   stage: mirror
